@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Pragati Camera</title>
+<!-- Pragati Tata camera page: opened by the Test Drive / Fuel Refill apps (Google Apps Script cannot use the camera inside its own frame).
+     The photo is sent back to the app tab (postMessage) and, as a backup, saved to the app's server (doPost, pcam) so it survives a tab reload. -->
+<style>
+html,body{margin:0;height:100%;background:#000;color:#fff;font:15px system-ui,-apple-system,sans-serif;overflow:hidden}
+#top{position:fixed;top:0;left:0;right:0;padding:10px 14px;background:rgba(0,0,0,.55);z-index:3;display:flex;justify-content:space-between;align-items:center;min-height:36px}
+#lab{font-weight:600}
+video,#pv{position:fixed;top:0;left:0;width:100%;height:100%;object-fit:contain;background:#000}
+#pv{display:none;z-index:1}
+#bar{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:space-around;align-items:center;padding:16px 10px calc(18px + env(safe-area-inset-bottom));background:rgba(0,0,0,.6);z-index:3;min-height:76px}
+button{border:0;border-radius:24px;padding:12px 16px;font:600 15px system-ui,-apple-system,sans-serif;background:#2b2b2b;color:#fff;min-width:100px}
+#shot{width:78px;height:78px;min-width:78px;border-radius:50%;background:#fff;border:6px solid #9aa;padding:0}
+#shot:disabled{opacity:.35}
+.g{background:#16a34a}.b{background:#1d4ed8}.sp{visibility:hidden}
+#torch{min-width:0;padding:8px 12px;display:none}
+#msg{position:fixed;left:16px;right:16px;top:38%;text-align:center;z-index:4;font-size:16px;line-height:1.5;text-shadow:0 1px 3px #000}
+input{display:none}
+</style></head><body>
+<div id="top"><span id="lab">Take photo</span><button id="torch" type="button">🔦 Light</button></div>
+<video id="v" playsinline autoplay muted></video><img id="pv" alt="">
+<div id="msg">Starting camera…</div>
+<div id="bar"></div>
+<input type="file" id="fc" accept="image/*" capture="environment">
+<script>
+(function(){
+  var $=function(i){return document.getElementById(i)};
+  var P={};location.hash.replace(/^#/,'').split('&').forEach(function(kv){var i=kv.indexOf('=');if(i>0)P[kv.slice(0,i)]=decodeURIComponent(kv.slice(i+1))});
+  var ID=/^[a-f0-9]{16,40}$/.test(P.id||'')?P.id:'';
+  var U=/^https:\/\/script\.google\.com\/(a\/[\w.-]+\/)?macros\/s\/[\w-]+\/(exec|dev)$/.test(P.u||'')?P.u:'';
+  var MAX=1280,Q=0.82,stream=null,track=null,shotUrl=null,sent=false,torchOn=false;
+  $('lab').textContent=P.l||'Take photo';document.title=(P.l||'Camera')+' – Pragati';
+  function msg(t){$('msg').textContent=t||'';$('msg').style.display=t?'block':'none'}
+  function bar(h){$('bar').innerHTML=h||''}
+  function stop(){if(stream){stream.getTracks().forEach(function(t){try{t.stop()}catch(e){}});stream=null;track=null}$('torch').style.display='none';torchOn=false}
+  function closeTab(t){msg(t);setTimeout(function(){try{window.close()}catch(e){}setTimeout(function(){msg(t.replace(' Returning to the app…','')+' Now go back to the app.');bar('<button id="bk" type="button" class="b">← Back to app</button>');$('bk').onclick=function(){try{window.close()}catch(e){}}},700)},700)}
+  function cancel(){stop();sent=true;closeTab('Cancelled. Returning to the app…')}
+  function camBar(){bar('<button id="x" type="button">✕ Cancel</button><button id="shot" type="button" aria-label="Take photo"></button><button type="button" class="sp">.</button>');$('x').onclick=cancel;$('shot').onclick=shot}
+  function noCam(t){stop();msg(t);bar('<button id="x" type="button">✕ Cancel</button><button id="pc" type="button" class="b">📷 Phone camera</button>');$('x').onclick=cancel;$('pc').onclick=function(){$('fc').click()}}
+  function start(){shotUrl=null;$('pv').style.display='none';$('pv').removeAttribute('src');
+    if(!ID){msg('This page opens from the Pragati app only.');bar('<button id="x" type="button">✕ Close</button>');$('x').onclick=cancel;return}
+    if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)){noCam('Camera is not supported in this browser.');return}
+    msg('Starting camera…');bar('<button id="x" type="button">✕ Cancel</button>');$('x').onclick=cancel;
+    navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}}).then(function(s){
+      stream=s;track=s.getVideoTracks()[0];var v=$('v');v.srcObject=s;var p=v.play();if(p&&p.catch)p.catch(function(){});
+      v.onloadedmetadata=function(){msg('');camBar()};
+      try{var c=track.getCapabilities&&track.getCapabilities();if(c&&c.torch)$('torch').style.display='inline-block'}catch(e){}
+    }).catch(function(e){noCam(e&&e.name==='NotAllowedError'?'Camera permission is blocked. Tap the lock icon in the address bar › Permissions › Camera › Allow, then reload. Or use the phone camera below.':'Camera could not start ('+((e&&e.name)||'error')+'). Use the phone camera below.')});
+  }
+  $('torch').onclick=function(){if(!track)return;torchOn=!torchOn;track.applyConstraints({advanced:[{torch:torchOn}]}).catch(function(){})};
+  function draw(src,w,h){var k=Math.min(1,MAX/Math.max(w,h)),c=document.createElement('canvas');c.width=Math.round(w*k);c.height=Math.round(h*k);c.getContext('2d').drawImage(src,0,0,c.width,c.height);shotUrl=c.toDataURL('image/jpeg',Q);c.width=c.height=0;review()}
+  function shot(){var v=$('v');if(!stream||!v.videoWidth)return;draw(v,v.videoWidth,v.videoHeight)}
+  function review(){stop();var pv=$('pv');pv.src=shotUrl;pv.style.display='block';msg('');
+    bar('<button id="rt" type="button">↺ Retake</button><button id="ok" type="button" class="g">✓ Use photo</button>');$('rt').onclick=start;$('ok').onclick=send}
+  $('fc').onchange=function(){var f=this.files&&this.files[0];this.value='';if(!f)return;msg('Loading photo…');var u=URL.createObjectURL(f),img=new Image();img.onload=function(){draw(img,img.naturalWidth,img.naturalHeight);URL.revokeObjectURL(u)};img.onerror=function(){URL.revokeObjectURL(u);msg('Photo could not be opened, try again.')};img.src=u};
+  function send(){if(sent||!shotUrl)return;sent=true;bar('');msg('Sending photo to the app…');var acked=false;
+    window.addEventListener('message',function(e){if(e.data&&e.data.pcamAck===ID&&!acked){acked=true;closeTab('✓ Photo added. Returning to the app…')}});
+    try{if(window.opener)window.opener.postMessage({pcam:1,id:ID,data:shotUrl},'*')}catch(e){}
+    setTimeout(function(){if(acked)return;
+      if(!U){msg('Could not reach the app. Go back to the app and take the photo again.');bar('<button id="bk" type="button" class="b">← Back to app</button>');$('bk').onclick=function(){window.close()};return}
+      msg('Saving photo…');
+      fetch(U,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:JSON.stringify({pcam:1,id:ID,data:shotUrl})}).then(function(){if(!acked)closeTab('✓ Photo saved. Returning to the app…')})
+      .catch(function(){if(acked)return;sent=false;msg('No internet – photo not sent yet. Check the network and tap Try again.');bar('<button id="rt" type="button">↺ Retake</button><button id="ta" type="button" class="b">Try again</button>');$('rt').onclick=start;$('ta').onclick=send});
+    },1500)}
+  document.addEventListener('visibilitychange',function(){if(document.hidden){if(stream)stop()}else if(!shotUrl&&!sent&&!stream&&ID)start()});
+  start();
+})();
+</script>
+</body></html>
